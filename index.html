@@ -1,0 +1,212 @@
+
+<!--anf-->
+    
+<!--ende-->
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <title>Etikettengenerator mit flexiblem Logo-Upload</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #f4f4f4; }
+    canvas { border: 1px solid #aaa; margin: 10px 0; background: #fff; width: 100%; max-width: 400px; height: auto; }
+    button { margin-top: 10px; padding: 10px 20px; font-size: 16px; background: #007acc; color: white; border: none; border-radius: 4px; cursor: pointer; }
+    textarea, input, select { width: 100%; padding: 8px; font-size: 16px; margin-top: 5px; margin-bottom: 10px; }
+    label { font-weight: bold; }
+    .section { background: #fff; padding: 15px; margin-bottom: 20px; border-radius: 5px; box-shadow: 0 0 3px rgba(0,0,0,0.1); }
+    a.download-link { display: inline-block; margin-top: 5px; font-size: 14px; color: #007acc; text-decoration: underline; }
+    #downloadAll { margin-top: 20px; }
+  </style>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js')
+          .then(registration => {
+            console.log('ServiceWorker registriert:', registration);
+          })
+          .catch(error => {
+            console.log('ServiceWorker Registrierung fehlgeschlagen:', error);
+          });
+      });
+    }
+  </script>
+</head>
+<body>
+  <!-- === DEIN ORIGINALER INHALT === -->
+  <h2>Etikettengenerator mit flexiblem Logo-Upload</h2>
+
+  <div class="section">
+    <label for="logoTop">🔼 Logo oben auswählen:</label>
+    <input type="file" id="logoTop" accept="image/*" />
+    
+    <label for="logoBottom">🔽 Logo unten auswählen:</label>
+    <input type="file" id="logoBottom" accept="image/*" />
+  </div>
+
+  <div class="section">
+    <label for="produktname">Produktname:</label>
+    <input type="text" id="produktname" placeholder="z. B. Box A" />
+
+    <label for="startnummer">Startnummer:</label>
+    <input type="number" id="startnummer" placeholder="z. B. 1" />
+
+    <label for="anzahl">Anzahl Etiketten:</label>
+    <input type="number" id="anzahl" placeholder="z. B. 10" />
+
+    <button onclick="generateFromAuto()">Automatisch Etiketten generieren</button>
+  </div>
+
+  <div class="section">
+    <label for="daten">Manuelle Eingabe (eine Zeile pro Etikett: Produktname,Nummer)</label>
+    <textarea id="daten" placeholder="z. B.\nProdukt A,001\nProdukt B,002"></textarea>
+    <button onclick="generateFromManual()">Manuell Etiketten generieren</button>
+  </div>
+
+  <div>
+    <button id="downloadAll" onclick="downloadAllEtiketten()">🡇 Alle Etiketten herunterladen</button>
+  </div>
+
+  <div id="etiketten"></div>
+
+  <script>
+    const DPI = 150;
+    const mmToPx = mm => Math.round(mm * DPI / 25.4);
+    const width = mmToPx(40);
+    const height = mmToPx(30);
+    const logoSize = 30;
+
+    const allEtiketten = [];
+    let logoTop = null;
+    let logoBottom = null;
+
+    document.getElementById('logoTop').addEventListener('change', e => loadLogoFromFile(e, 'top'));
+    document.getElementById('logoBottom').addEventListener('change', e => loadLogoFromFile(e, 'bottom'));
+
+    function loadLogoFromFile(event, position) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        const img = new Image();
+        img.onload = () => {
+          if (position === 'top') logoTop = img;
+          else if (position === 'bottom') logoBottom = img;
+        };
+        img.src = evt.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function padNummer(nummer, stellen = 3) {
+      return nummer.toString().padStart(stellen, '0');
+    }
+
+    function renderEtikett(produkt, nummer) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#fffefc";
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = "#aaa";
+      ctx.strokeRect(0, 0, width, height);
+
+      if (logoTop) ctx.drawImage(logoTop, 5, 5, logoSize, logoSize);
+      if (logoBottom) ctx.drawImage(logoBottom, 5, height - logoSize - 5, logoSize, logoSize);
+
+      ctx.fillStyle = "#222";
+      ctx.font = "bold 16px sans-serif";
+
+      ctx.textAlign = "left";
+      ctx.fillText(produkt, logoSize + 10, 30);
+      ctx.textAlign = "right";
+      ctx.fillText(nummer, width - 6, 30);
+
+      ctx.strokeStyle = "#ccc";
+      ctx.beginPath();
+      ctx.moveTo(5, height / 2);
+      ctx.lineTo(width - 5, height / 2);
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillText(produkt, logoSize + 10, height - 20);
+      ctx.textAlign = "right";
+      ctx.fillText(nummer, width - 6, height - 20);
+
+      const div = document.createElement("div");
+      const link = document.createElement("a");
+      const dateiname = `etikett_${nummer}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.download = dateiname;
+      link.innerText = `Etikett ${nummer} herunterladen`;
+      link.className = "download-link";
+
+      div.appendChild(canvas);
+      div.appendChild(link);
+
+      allEtiketten.push({ canvas, dateiname });
+      return div;
+    }
+
+    function generateFromAuto() {
+      const produkt = document.getElementById("produktname").value.trim();
+      const start = parseInt(document.getElementById("startnummer").value);
+      const anzahl = parseInt(document.getElementById("anzahl").value);
+      const etikettenDiv = document.getElementById("etiketten");
+
+      etikettenDiv.innerHTML = "";
+      allEtiketten.length = 0;
+
+      if (!produkt || isNaN(start) || isNaN(anzahl)) {
+        alert("Bitte alle Felder korrekt ausfüllen.");
+        return;
+      }
+
+      for (let i = 0; i < anzahl; i++) {
+        const nummer = padNummer(start + i);
+        const etikett = renderEtikett(produkt, nummer);
+        etikettenDiv.appendChild(etikett);
+      }
+    }
+
+    function generateFromManual() {
+      const daten = document.getElementById("daten").value.trim();
+      const etikettenDiv = document.getElementById("etiketten");
+      etikettenDiv.innerHTML = "";
+      allEtiketten.length = 0;
+
+      const zeilen = daten.split("\n");
+      zeilen.forEach(zeile => {
+        const [produkt, nummer] = zeile.split(",").map(e => e.trim());
+        if (!produkt || !nummer) return;
+        const etikett = renderEtikett(produkt, nummer);
+        etikettenDiv.appendChild(etikett);
+      });
+    }
+
+    function downloadAllEtiketten() {
+      if (allEtiketten.length === 0) {
+        alert("Bitte zuerst Etiketten generieren.");
+        return;
+      }
+
+      allEtiketten.forEach(({ canvas, dateiname }, index) => {
+        const link = document.createElement("a");
+        link.href = canvas.toDataURL("image/png");
+        link.download = dateiname;
+        document.body.appendChild(link);
+        setTimeout(() => {
+          link.click();
+          document.body.removeChild(link);
+        }, index * 200);
+      });
+    }
+  </script>
+</body>
+</html>
